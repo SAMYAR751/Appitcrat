@@ -1,0 +1,43 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600">
+  <rect width="1000" height="600" rx="18" fill="#080D0A"/>
+  <rect x="0" y="0" width="1000" height="42" rx="18" fill="#111A14"/>
+  <circle cx="22" cy="21" r="5" fill="#FF6259"/>
+  <circle cx="42" cy="21" r="5" fill="#FFC044"/>
+  <circle cx="62" cy="21" r="5" fill="#B7FF35"/>
+  <text x="500" y="26" text-anchor="middle" fill="#AAB5AC" font-size="13" font-family="Arial">Appitcrat — Workspace</text>
+  <rect x="0" y="42" width="205" height="558" fill="#0D1510"/>
+  <text x="25" y="85" fill="#F4F8F4" font-size="23" font-weight="bold" font-family="Arial">APPIT<tspan fill="#B7FF35">CRAT</tspan></text>
+  <rect x="15" y="115" width="175" height="38" rx="8" fill="#B7FF35" opacity=".14"/>
+  <text x="30" y="140" fill="#B7FF35" font-size="14" font-family="Arial">◈  Dashboard</text>
+  <g fill="#8D9B91" font-size="14" font-family="Arial">
+    <text x="30" y="190">▦  Projects</text>
+    <text x="30" y="235">◇  Visual Editor</text>
+    <text x="30" y="280">⌘  Code Editor</text>
+    <text x="30" y="325">▤  Assets</text>
+    <text x="30" y="370">⚙  Settings</text>
+  </g>
+  <text x="245" y="100" fill="#F4F8F4" font-size="30" font-weight="bold" font-family="Arial">Welcome to Appitcrat</text>
+  <text x="245" y="130" fill="#87958B" font-size="14" font-family="Arial">Your development workspace.</text>
+  <rect x="245" y="165" width="710" height="145" rx="15" fill="#111B14" stroke="#28382B"/>
+  <text x="275" y="210" fill="#B7FF35" font-size="15" font-family="Arial">DEVELOPMENT WORKSPACE</text>
+  <text x="275" y="250" fill="#F4F8F4" font-size="27" font-weight="bold" font-family="Arial">Build something amazing.</text>
+  <text x="275" y="280" fill="#87958B" font-size="14" font-family="Arial">Design, code, preview and build your applications.</text>
+  <g>
+    <rect x="245" y="335" width="220" height="110" rx="12" fill="#111B14" stroke="#28382B"/>
+    <rect x="485" y="335" width="220" height="110" rx="12" fill="#111B14" stroke="#28382B"/>
+    <rect x="725" y="335" width="230" height="110" rx="12" fill="#111B14" stroke="#28382B"/>
+    <g font-family="Arial">
+      <text x="265" y="375" fill="#B7FF35" font-size="24">▦</text>
+      <text x="265" y="410" fill="#F4F8F4" font-size="16">Projects</text>
+      <text x="505" y="375" fill="#B7FF35" font-size="24">◇</text>
+      <text x="505" y="410" fill="#F4F8F4" font-size="16">Visual Editor</text>
+      <text x="745" y="375" fill="#B7FF35" font-size="24">⌘</text>
+      <text x="745" y="410" fill="#F4F8F4" font-size="16">Code Editor</text>
+    </g>
+  </g>
+  <text x="245" y="510" fill="#F4F8F4" font-size="18" font-family="Arial">Recent Projects</text>
+  <rect x="245" y="530" width="710" height="45" rx="8" fill="#111B14"/>
+  <text x="265" y="558" fill="#B7C1BA" font-size="14" font-family="Arial">My First Application</text>
+  <text x="920" y="558" text-anchor="end" fill="#B7FF35" font-size="13" font-family="Arial">PYTHON</text>
+</svg>
