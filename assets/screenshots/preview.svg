@@ -1,0 +1,15 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600">
+  <rect width="1000" height="600" rx="18" fill="#080D0A"/>
+  <rect x="0" y="0" width="1000" height="42" rx="18" fill="#111A14"/>
+  <text x="25" y="27" fill="#B7FF35" font-family="Arial" font-size="14">APPITCRAT / LIVE PREVIEW</text>
+  <rect x="200" y="70" width="600" height="490" rx="18" fill="#F3F6F3"/>
+  <rect x="200" y="70" width="600" height="55" rx="18" fill="#16231A"/>
+  <circle cx="230" cy="97" r="6" fill="#B7FF35"/>
+  <text x="255" y="103" fill="#F3F6F3" font-family="Arial" font-size="16">My Application</text>
+  <text x="500" y="220" text-anchor="middle" fill="#16231A" font-family="Arial" font-size="36" font-weight="bold">Hello World!</text>
+  <text x="500" y="260" text-anchor="middle" fill="#647268" font-family="Arial" font-size="17">Welcome to your first Appitcrat project.</text>
+  <rect x="390" y="300" width="220" height="52" rx="10" fill="#A7F52B"/>
+  <text x="500" y="333" text-anchor="middle" fill="#101810" font-family="Arial" font-size="17" font-weight="bold">Get Started</text>
+  <text x="500" y="510" text-anchor="middle" fill="#839087" font-family="Arial" font-size="13">PREVIEW MODE</text>
+</svg>
