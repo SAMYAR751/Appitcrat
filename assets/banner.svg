@@ -1,0 +1,31 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#101713"/>
+      <stop offset="1" stop-color="#050806"/>
+    </linearGradient>
+    <linearGradient id="neon">
+      <stop stop-color="#78D900"/>
+      <stop offset="1" stop-color="#D0FF65"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#B7FF35" stroke-opacity=".09"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="420" rx="28" fill="url(#bg)"/>
+  <rect width="1200" height="420" rx="28" fill="url(#grid)"/>
+  <circle cx="1000" cy="80" r="210" fill="#B7FF35" opacity=".045"/>
+  <circle cx="1050" cy="320" r="150" fill="#B7FF35" opacity=".035"/>
+  <path d="M0 370 440 0" stroke="#B7FF35" stroke-opacity=".08" stroke-width="2"/>
+  <g transform="translate(95 75)">
+    <path d="M0 210 92 25 Q108 -5 124 25 L220 210 H158 L107 102 59 210Z" fill="#F0F5F0"/>
+    <path d="M-12 205 180 48 210 78 18 235Z" fill="url(#neon)"/>
+  </g>
+  <text x="360" y="175" fill="#F4F8F4" font-family="Arial,sans-serif" font-size="75" font-weight="800">APPIT<tspan fill="#B7FF35">CRAT</tspan></text>
+  <text x="365" y="225" fill="#B7FF35" font-family="Arial,sans-serif" font-size="24" letter-spacing="7">BUILD • DESIGN • CREATE</text>
+  <text x="365" y="285" fill="#A3B0A7" font-family="Arial,sans-serif" font-size="21">A modern workspace for application development.</text>
+  <rect x="365" y="325" width="180" height="4" rx="2" fill="#B7FF35"/>
+  <text x="365" y="365" fill="#6F7E73" font-family="Arial,sans-serif" font-size="15" letter-spacing="3">POWERED BY PYTHON &amp; FLET</text>
+  <rect x="3" y="3" width="1194" height="414" rx="25" fill="none" stroke="#B7FF35" stroke-opacity=".25"/>
+</svg>
