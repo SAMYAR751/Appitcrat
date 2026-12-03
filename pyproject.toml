@@ -1,0 +1,16 @@
+
+[project]
+name = "appitcrat"
+version = "1.0.0"
+description = "Appitcrat Cross Platform Build Studio"
+requires-python = ">=3.10"
+dependencies = [
+    "flet>=0.86.0,<0.87.0"
+]
+
+[tool.flet]
+org = "com.appitcrat"
+product = "Appitcrat"
+company = "Appitcrat"
+bundle_id = "com.appitcrat.app"
+build_number = 1

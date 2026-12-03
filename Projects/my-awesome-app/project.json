@@ -1,0 +1,7 @@
+{
+  "name": "My Awesome App",
+  "version": "1.0.0",
+  "build": "0.25.0",
+  "created": "2026-12-03T19:38:34",
+  "framework": "Flet"
+}
