@@ -4,2081 +4,2173 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
+import shutil
+import subprocess
 import threading
 from datetime import datetime
 from pathlib import Path
+from copy import deepcopy
 
 import flet as ft
+
 from window_manager import WindowManager
 
 
+# ============================================================
+# APPITCRAT
+# VERSION 1.1.0
+# BUILD 0.36.0
+# ============================================================
+
 APP_NAME = "Appitcrat"
-APP_VERSION = "1.0.0"
-BUILD_NUMBER = "0.25.0"
+APP_VERSION = "1.1.0"
+BUILD_NUMBER = "0.36.0"
 
-if getattr(sys, "frozen", False):
-    ROOT = Path(sys.executable).resolve().parent
-    RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", ROOT))
-else:
-    ROOT = Path(__file__).resolve().parent
-    RESOURCE_ROOT = ROOT
+BG = "#090E0B"
+BAR = "#0D130F"
+PANEL = "#141D17"
+PANEL2 = "#19241C"
+HOVER = "#202D23"
+GREEN = "#B7FF35"
+TEXT = "#F0F5EF"
+MUTED = "#829087"
+RED = "#FF5C64"
 
+ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 PROJECTS_DIR = ROOT / "Projects"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
-BG = "#090E0B"
-PANEL = "#111914"
-PANEL_2 = "#17221B"
-BORDER = "#26352B"
-GREEN = "#B7FF35"
-TEXT = "#F0F5EF"
-MUTED = "#91A096"
-RED = "#FF6B6B"
-YELLOW = "#FFD166"
+for folder in (DATA_DIR, PROJECTS_DIR):
+    folder.mkdir(parents=True, exist_ok=True)
 
 
-def resource_path(relative_path: str) -> Path:
-    return RESOURCE_ROOT / relative_path
+# ============================================================
+# UTILITIES
+# ============================================================
+
+def safe_name(value: str) -> str:
+    value = re.sub(r'[<>:"/\\|?*]', "", value)
+    value = re.sub(r"\s+", "_", value.strip())
+    return value or "NewProject"
 
 
-def ensure_dirs():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def slugify(value: str) -> str:
-    value = re.sub(r"[^a-zA-Z0-9_-]+", "-", value.strip()).strip("-").lower()
-    return value or "untitled-project"
-
-
-def default_design():
-    return {
-        "name": "My First App",
-        "width": 420,
-        "height": 760,
-        "background": "#FFFFFF",
-        "components": [
-            {
-                "id": "component_1",
-                "type": "Text",
-                "text": "Welcome to Appitcrat",
-                "size": 26,
-                "color": "#202020",
-                "width": 360,
-                "height": 60,
-                "background": "transparent",
-            },
-            {
-                "id": "component_2",
-                "type": "TextField",
-                "text": "Enter your name",
-                "size": 14,
-                "color": "#202020",
-                "width": 340,
-                "height": 54,
-                "background": "#F1F3F1",
-            },
-            {
-                "id": "component_3",
-                "type": "Button",
-                "text": "Get Started",
-                "size": 16,
-                "color": "#101510",
-                "width": 220,
-                "height": 52,
-                "background": "#B7FF35",
-            },
-        ],
-    }
-
-
-def read_json(path: Path, fallback):
+def load_json(path: Path, default):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
-        return fallback
+        pass
+    return default
 
 
-def write_json(path: Path, data):
+def save_json(path: Path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2),
+        json.dumps(data, ensure_ascii=False, indent=4),
         encoding="utf-8",
     )
 
 
-def make_generated_code(design: dict) -> str:
-    components = design.get("components", [])
+# ============================================================
+# COMPONENT TEMPLATES
+# ============================================================
 
-    lines = [
-        "import flet as ft",
-        "",
-        "",
-        "def main(page: ft.Page):",
-        f"    page.title = {design.get('name', 'Appitcrat Project')!r}",
-        f"    page.bgcolor = {design.get('background', '#FFFFFF')!r}",
-        "    page.padding = 24",
-        "    page.horizontal_alignment = ft.CrossAxisAlignment.CENTER",
-        "    controls = []",
-    ]
+COMPONENTS = {
+    "Text": {
+        "type": "Text",
+        "name": "Text",
+        "content": "Hello World",
+        "width": 220,
+        "height": 45,
+        "color": TEXT,
+        "bgcolor": "transparent",
+        "font_size": 18,
+        "bold": False,
+        "visible": True,
+        "padding": 8,
+        "radius": 0,
+    },
+    "Button": {
+        "type": "Button",
+        "name": "Button",
+        "content": "Click Me",
+        "width": 160,
+        "height": 45,
+        "color": BG,
+        "bgcolor": GREEN,
+        "font_size": 14,
+        "bold": True,
+        "visible": True,
+        "padding": 8,
+        "radius": 10,
+    },
+    "TextField": {
+        "type": "TextField",
+        "name": "TextField",
+        "content": "Enter text...",
+        "width": 260,
+        "height": 48,
+        "color": TEXT,
+        "bgcolor": PANEL,
+        "font_size": 14,
+        "bold": False,
+        "visible": True,
+        "padding": 10,
+        "radius": 9,
+    },
+    "Container": {
+        "type": "Container",
+        "name": "Container",
+        "content": "Container",
+        "width": 250,
+        "height": 140,
+        "color": TEXT,
+        "bgcolor": PANEL2,
+        "font_size": 15,
+        "bold": False,
+        "visible": True,
+        "padding": 12,
+        "radius": 12,
+    },
+    "Card": {
+        "type": "Card",
+        "name": "Card",
+        "content": "Card content",
+        "width": 260,
+        "height": 150,
+        "color": TEXT,
+        "bgcolor": PANEL2,
+        "font_size": 15,
+        "bold": False,
+        "visible": True,
+        "padding": 14,
+        "radius": 14,
+    },
+    "Checkbox": {
+        "type": "Checkbox",
+        "name": "Checkbox",
+        "content": "Accept",
+        "width": 220,
+        "height": 40,
+        "color": TEXT,
+        "bgcolor": "transparent",
+        "font_size": 14,
+        "bold": False,
+        "visible": True,
+        "padding": 5,
+        "radius": 0,
+    },
+    "Switch": {
+        "type": "Switch",
+        "name": "Switch",
+        "content": "Enable option",
+        "width": 220,
+        "height": 45,
+        "color": TEXT,
+        "bgcolor": "transparent",
+        "font_size": 14,
+        "bold": False,
+        "visible": True,
+        "padding": 5,
+        "radius": 0,
+    },
+    "Divider": {
+        "type": "Divider",
+        "name": "Divider",
+        "content": "",
+        "width": 260,
+        "height": 10,
+        "color": GREEN,
+        "bgcolor": "transparent",
+        "font_size": 14,
+        "bold": False,
+        "visible": True,
+        "padding": 0,
+        "radius": 0,
+    },
+    "Image": {
+        "type": "Image",
+        "name": "Image",
+        "content": "assets/image.png",
+        "width": 220,
+        "height": 140,
+        "color": TEXT,
+        "bgcolor": PANEL,
+        "font_size": 14,
+        "bold": False,
+        "visible": True,
+        "padding": 5,
+        "radius": 10,
+    },
+}
 
-    for item in components:
-        kind = item.get("type", "Text")
-        text_value = item.get("text", kind)
-        color = item.get("color", "#202020")
-        bg = item.get("background", "transparent")
-        width = item.get("width", 300)
-        height = item.get("height", 50)
-        size = item.get("size", 16)
 
-        if kind == "Text":
-            lines.append(
-                f"    controls.append(ft.Container(width={width}, height={height}, "
-                f"alignment=ft.Alignment.CENTER, content=ft.Text({text_value!r}, "
-                f"size={size}, color={color!r})))"
-            )
-
-        elif kind == "Button":
-            lines.append(
-                f"    controls.append(ft.Container(width={width}, height={height}, "
-                f"content=ft.Button(content=ft.Text({text_value!r}, color={color!r}), "
-                f"style=ft.ButtonStyle(bgcolor={bg!r}))))"
-            )
-
-        elif kind == "TextField":
-            lines.append(
-                f"    controls.append(ft.Container(width={width}, height={height}, "
-                f"content=ft.TextField(label={text_value!r}, text_size={size})))"
-            )
-
-        elif kind == "Container":
-            lines.append(
-                f"    controls.append(ft.Container(width={width}, height={height}, "
-                f"bgcolor={bg!r}, alignment=ft.Alignment.CENTER, "
-                f"content=ft.Text({text_value!r}, color={color!r}, size={size})))"
-            )
-
-        elif kind == "Image":
-            lines.append(
-                f"    controls.append(ft.Container(width={width}, height={height}, "
-                f"bgcolor={bg!r}, alignment=ft.Alignment.CENTER, "
-                f"content=ft.Text('Image placeholder: {text_value}', color={color!r})))"
-            )
-
-    lines += [
-        "    page.add(ft.Column(controls=controls, spacing=12, scroll=ft.ScrollMode.AUTO))",
-        "",
-        "",
-        "if __name__ == '__main__':",
-        "    ft.run(main)",
-        "",
-    ]
-
-    return "\n".join(lines)
-
+# ============================================================
+# MAIN APPLICATION
+# ============================================================
 
 class Appitcrat:
 
     def __init__(self, page: ft.Page):
-        ensure_dirs()
 
-        # Page must be assigned before creating WindowManager.
         self.page = page
+        self.window_manager = WindowManager(page)
 
-        self.page.title = f"{APP_NAME} {APP_VERSION}"
-        self.page.theme_mode = ft.ThemeMode.DARK
-        self.page.bgcolor = BG
-        self.page.padding = 0
-        self.page.spacing = 0
-
-        self.page.window.min_width = 1080
-        self.page.window.min_height = 680
-        self.page.window.width = 1440
-        self.page.window.height = 900
-
-        # Custom window setup.
-        self.window_manager = WindowManager(self.page)
         self.window_manager.configure()
 
         self.current_view = "Dashboard"
-        self.current_project: Path | None = None
-        self.design = default_design()
-        self.selected_id: str | None = None
-        self.code_file: Path | None = None
+        self.current_project = None
+        self.current_project_path = None
 
-        self.log_lines = [
-            "[Appitcrat] Environment initialized.",
-            f"[Appitcrat] Version {APP_VERSION} · Build {BUILD_NUMBER}",
-            "[Ready] Create a project to get started.",
+        self.components = []
+        self.selected_component = None
+
+        self.undo_stack = []
+        self.redo_stack = []
+
+        self.console_lines = []
+        self.problems = []
+        self.assets = []
+
+        self.project_name_input = None
+        self.search_input = None
+        self.code_editor = None
+        self.preview_area = None
+        self.component_list = None
+        self.properties_area = None
+        self.terminal_output = None
+
+        self.settings = load_json(
+            SETTINGS_FILE,
+            {
+                "theme": "dark",
+                "autosave": True,
+                "show_grid": True,
+                "default_width": 1440,
+                "default_height": 900,
+            },
+        )
+
+        self.navigate("Dashboard")
+
+    # ========================================================
+    # PAGE HELPERS
+    # ========================================================
+
+    def notify(self, message, color=GREEN):
+        self.page.snack_bar = ft.SnackBar(
+            content=ft.Text(message, color=TEXT),
+            bgcolor=PANEL2,
+        )
+        self.page.snack_bar.open = True
+        self.page.update()
+
+    def panel(self, controls, padding=16, expand=False):
+        return ft.Container(
+            expand=expand,
+            padding=padding,
+            bgcolor=PANEL,
+            border_radius=12,
+            content=ft.Column(
+                spacing=12,
+                controls=controls,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+        )
+
+    def heading(self, title, subtitle=None):
+        items = [
+            ft.Text(
+                title,
+                size=25,
+                weight=ft.FontWeight.BOLD,
+                color=TEXT,
+            )
         ]
 
-        self.project_name_input = ft.TextField(
-            label="Project name",
-            value="My Awesome App",
-            dense=True,
+        if subtitle:
+            items.append(
+                ft.Text(
+                    subtitle,
+                    size=12,
+                    color=MUTED,
+                )
+            )
+
+        return ft.Column(
+            spacing=4,
+            controls=items,
         )
 
-        self.code_editor = ft.TextField(
-            value="# Select a project file to start editing",
-            multiline=True,
-            min_lines=24,
-            max_lines=50,
-            expand=True,
-            text_size=13,
-            border_color=BORDER,
-            focused_border_color=GREEN,
-            cursor_color=GREEN,
-        )
-
-        self.search_input = ft.TextField(
-            label="Search in project",
-            dense=True,
-            on_submit=self.search_project,
-        )
-
-        self.status_text = ft.Text("Ready", color=MUTED, size=11)
-        self.main_area = ft.Container(expand=True)
-
-        self.render()
-
-    def log(self, message: str):
-        stamp = datetime.now().strftime("%H:%M:%S")
-        self.log_lines.append(f"[{stamp}] {message}")
-        self.log_lines = self.log_lines[-250:]
-
-    def card(self, content, padding=16, expand=False):
-        return ft.Container(
-            content=content,
-            bgcolor=PANEL,
-            padding=padding,
-            border_radius=14,
-            border=ft.Border.all(1, BORDER),
-            expand=expand,
-        )
-
-    def text(self, value, size=14, color=TEXT, weight=None):
-        return ft.Text(
-            value,
-            size=size,
-            color=color,
-            weight=weight,
-        )
-
-    def action_button(self, label, callback, primary=False):
+    def action_button(
+        self,
+        label,
+        callback,
+        icon=None,
+        primary=False,
+    ):
         return ft.Button(
-            content=ft.Text(
-                label,
-                color=BG if primary else TEXT,
-                weight=ft.FontWeight.BOLD,
-            ),
+            content=label,
+            icon=icon,
             on_click=callback,
-            bgcolor=GREEN if primary else PANEL_2,
-            color=BG if primary else TEXT,
-        )
-
-    def nav_button(self, label: str):
-        active = self.current_view == label
-
-        return ft.Container(
-            content=ft.Row(
-                controls=[
-                    ft.Container(
-                        width=4,
-                        height=22,
-                        bgcolor=GREEN if active else "transparent",
-                        border_radius=4,
-                    ),
-                    ft.Text(
-                        label,
-                        size=13,
-                        color=GREEN if active else MUTED,
-                        weight=(
-                            ft.FontWeight.BOLD
-                            if active
-                            else ft.FontWeight.NORMAL
-                        ),
-                    ),
-                ],
-                spacing=10,
-            ),
-            padding=ft.Padding.symmetric(horizontal=12, vertical=10),
-            bgcolor=PANEL_2 if active else "transparent",
-            border_radius=9,
-            on_click=lambda e, name=label: self.navigate(name),
-        )
-
-    def render(self):
-        # Rebuild only the content below the custom title bar.
-        self.page.controls.clear()
-
-        sidebar = ft.Container(
-            width=220,
-            bgcolor="#0D130F",
-            padding=14,
-            content=ft.Column(
-                controls=[
-                    ft.Row(
-                        controls=[
-                            ft.Container(
-                                content=ft.Text(
-                                    "A",
-                                    size=22,
-                                    color=BG,
-                                    weight=ft.FontWeight.BOLD,
-                                ),
-                                width=40,
-                                height=40,
-                                bgcolor=GREEN,
-                                border_radius=11,
-                                alignment=ft.Alignment.CENTER,
-                            ),
-                            ft.Column(
-                                controls=[
-                                    ft.Text(
-                                        "APPITCRAT",
-                                        size=16,
-                                        color=TEXT,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    ft.Text(
-                                        "BUILD STUDIO",
-                                        size=9,
-                                        color=GREEN,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                ],
-                                spacing=0,
-                            ),
-                        ],
-                        spacing=10,
-                    ),
-                    ft.Container(height=14),
-                    ft.Text(
-                        "WORKSPACE",
-                        size=10,
-                        color=MUTED,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    *[
-                        self.nav_button(x)
-                        for x in [
-                            "Dashboard",
-                            "Visual Editor",
-                            "Code Editor",
-                            "Preview",
-                        ]
-                    ],
-                    ft.Container(height=10),
-                    ft.Text(
-                        "DEVELOPMENT",
-                        size=10,
-                        color=MUTED,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    *[
-                        self.nav_button(x)
-                        for x in [
-                            "Projects",
-                            "Terminal",
-                            "Problems",
-                            "Dependencies",
-                            "Assets",
-                            "Build",
-                        ]
-                    ],
-                    ft.Container(expand=True),
-                    ft.Container(
-                        content=ft.Column(
-                            controls=[
-                                ft.Text(
-                                    "APPITCRAT",
-                                    size=10,
-                                    color=GREEN,
-                                    weight=ft.FontWeight.BOLD,
-                                ),
-                                ft.Text(
-                                    f"v{APP_VERSION}",
-                                    size=12,
-                                    color=TEXT,
-                                ),
-                                ft.Text(
-                                    f"Build {BUILD_NUMBER}",
-                                    size=10,
-                                    color=MUTED,
-                                ),
-                            ],
-                            spacing=3,
-                        ),
-                        padding=12,
-                        bgcolor=PANEL,
-                        border_radius=10,
-                    ),
-                    self.nav_button("Settings"),
-                ],
-                spacing=6,
-                expand=True,
+            style=ft.ButtonStyle(
+                bgcolor=GREEN if primary else PANEL2,
+                color=BG if primary else TEXT,
+                shape=ft.RoundedRectangleBorder(radius=8),
+                padding=12,
             ),
         )
 
-        header = ft.Container(
-            padding=ft.Padding.symmetric(horizontal=22, vertical=13),
-            bgcolor="#0D130F",
-            content=ft.Row(
-                controls=[
-                    ft.Column(
-                        controls=[
-                            ft.Text(
-                                self.current_view,
-                                size=19,
-                                color=TEXT,
-                                weight=ft.FontWeight.BOLD,
-                            ),
-                            ft.Text(
-                                (
-                                    self.current_project.name
-                                    if self.current_project
-                                    else "No project selected"
-                                ),
-                                size=11,
-                                color=MUTED,
-                            ),
-                        ],
-                        spacing=1,
-                        expand=True,
-                    ),
-                    ft.Container(
-                        content=ft.Row(
-                            controls=[
-                                ft.Container(
-                                    width=7,
-                                    height=7,
-                                    bgcolor=GREEN,
-                                    border_radius=9,
-                                ),
-                                ft.Text(
-                                    "SYSTEM READY",
-                                    size=10,
-                                    color=GREEN,
-                                    weight=ft.FontWeight.BOLD,
-                                ),
-                            ],
-                            spacing=7,
-                        ),
-                        padding=10,
-                        bgcolor=PANEL,
-                        border_radius=20,
-                    ),
-                    self.action_button(
-                        "＋ New Project",
-                        lambda e: self.create_project(),
-                        primary=True,
-                    ),
-                ],
-            ),
-        )
-
-        body = self.build_view()
-
-        footer = ft.Container(
-            padding=ft.Padding.symmetric(horizontal=18, vertical=7),
-            bgcolor="#0D130F",
-            content=ft.Row(
-                controls=[
-                    ft.Text("●", color=GREEN, size=10),
-                    ft.Text("Appitcrat", color=MUTED, size=10),
-                    ft.Container(expand=True),
-                    self.status_text,
-                    ft.Text(
-                        f"v{APP_VERSION}  |  Build {BUILD_NUMBER}",
-                        color=MUTED,
-                        size=10,
-                    ),
-                ],
-            ),
-        )
-
-        # IMPORTANT:
-        # The custom title bar is the first control in the root Column.
-        # It stays visible when render() rebuilds the selected page.
-        workspace = ft.Row(
+    def field(self, label, value="", on_change=None):
+        return ft.Column(
+            spacing=5,
             controls=[
-                sidebar,
-                ft.Column(
-                    controls=[
-                        header,
-                        ft.Container(
-                            content=body,
-                            padding=20,
-                            expand=True,
-                        ),
-                        footer,
-                    ],
-                    expand=True,
-                    spacing=0,
+                ft.Text(
+                    label,
+                    size=11,
+                    color=MUTED,
+                ),
+                ft.TextField(
+                    value=str(value),
+                    on_change=on_change,
+                    dense=True,
+                    border_radius=8,
+                    bgcolor=BG,
+                    color=TEXT,
+                    border_color="#29362D",
+                    focused_border_color=GREEN,
                 ),
             ],
-            expand=True,
-            spacing=0,
         )
+
+    # ========================================================
+    # NAVIGATION
+    # ========================================================
+
+    def navigate(self, view):
+
+        self.current_view = view
+
+        self.page.controls.clear()
+
+        content = self.get_view(view)
 
         self.page.add(
             ft.Column(
+                spacing=0,
+                expand=True,
                 controls=[
                     self.window_manager.title_bar(),
-                    workspace,
+                    self.navigation_bar(),
+                    ft.Container(
+                        expand=True,
+                        padding=18,
+                        content=content,
+                    ),
                 ],
-                expand=True,
-                spacing=0,
             )
         )
 
         self.page.update()
 
-    def navigate(self, view):
-        self.current_view = view
-        self.render()
+    def navigation_bar(self):
 
-    def build_view(self):
-        builders = {
+        items = [
+            ("Dashboard", ft.Icons.DASHBOARD_OUTLINED),
+            ("Projects", ft.Icons.FOLDER_OUTLINED),
+            ("Visual Editor", ft.Icons.DESIGN_SERVICES_OUTLINED),
+            ("Code Editor", ft.Icons.CODE),
+            ("Preview", ft.Icons.PREVIEW),
+            ("Build", ft.Icons.BUILD),
+        ]
+
+        buttons = []
+
+        for name, icon in items:
+
+            active = self.current_view == name
+
+            buttons.append(
+                ft.Container(
+                    padding=ft.Padding.symmetric(
+                        horizontal=12,
+                        vertical=9,
+                    ),
+                    border_radius=8,
+                    bgcolor=GREEN if active else None,
+                    ink=True,
+                    on_click=lambda e, n=name: self.navigate(n),
+                    content=ft.Row(
+                        spacing=7,
+                        controls=[
+                            ft.Icon(
+                                icon,
+                                size=15,
+                                color=BG if active else MUTED,
+                            ),
+                            ft.Text(
+                                name,
+                                size=11,
+                                color=BG if active else MUTED,
+                                weight=ft.FontWeight.BOLD if active else None,
+                            ),
+                        ],
+                    ),
+                )
+            )
+
+        return ft.Container(
+            bgcolor=BAR,
+            padding=ft.Padding.symmetric(
+                horizontal=15,
+                vertical=9,
+            ),
+            content=ft.Row(
+                spacing=6,
+                scroll=ft.ScrollMode.AUTO,
+                controls=buttons,
+            ),
+        )
+
+    def get_view(self, name):
+
+        views = {
             "Dashboard": self.dashboard_view,
+            "Projects": self.projects_view,
             "Visual Editor": self.visual_editor_view,
             "Code Editor": self.code_editor_view,
             "Preview": self.preview_view,
-            "Projects": self.projects_view,
+            "Build": self.build_view,
             "Terminal": self.terminal_view,
             "Problems": self.problems_view,
             "Dependencies": self.dependencies_view,
             "Assets": self.assets_view,
-            "Build": self.build_view_page,
             "Settings": self.settings_view,
         }
 
-        return builders.get(
-            self.current_view,
-            self.dashboard_view,
-        )()
+        return views.get(name, self.dashboard_view)()
+
+    # ========================================================
+    # DASHBOARD
+    # ========================================================
 
     def dashboard_view(self):
+
+        project_count = len(
+            [p for p in PROJECTS_DIR.iterdir() if p.is_dir()]
+        )
+
+        return ft.Column(
+            expand=True,
+            spacing=20,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[
+                self.heading(
+                    "Welcome to Appitcrat",
+                    "Application Build Studio",
+                ),
+
+                ft.Container(
+                    padding=25,
+                    border_radius=16,
+                    bgcolor=PANEL,
+                    content=ft.Column(
+                        spacing=12,
+                        controls=[
+                            ft.Text(
+                                "BUILD YOUR NEXT APPLICATION",
+                                size=11,
+                                color=GREEN,
+                                weight=ft.FontWeight.BOLD,
+                            ),
+                            ft.Text(
+                                "Create. Design. Build.",
+                                size=31,
+                                weight=ft.FontWeight.BOLD,
+                                color=TEXT,
+                            ),
+                            ft.Text(
+                                "A visual development environment for desktop applications.",
+                                color=MUTED,
+                                size=13,
+                            ),
+                            self.action_button(
+                                "Create New Project",
+                                self.create_project,
+                                ft.Icons.ADD,
+                                True,
+                            ),
+                        ],
+                    ),
+                ),
+
+                ft.Row(
+                    spacing=12,
+                    controls=[
+                        self.stat_card(
+                            "PROJECTS",
+                            str(project_count),
+                            ft.Icons.FOLDER,
+                        ),
+                        self.stat_card(
+                            "COMPONENTS",
+                            str(len(self.components)),
+                            ft.Icons.WIDGETS,
+                        ),
+                        self.stat_card(
+                            "VERSION",
+                            APP_VERSION,
+                            ft.Icons.INFO_OUTLINE,
+                        ),
+                    ],
+                ),
+
+                self.panel([
+                    ft.Text(
+                        "Quick Access",
+                        size=16,
+                        weight=ft.FontWeight.BOLD,
+                        color=TEXT,
+                    ),
+                    ft.Row(
+                        wrap=True,
+                        controls=[
+                            self.action_button(
+                                "Visual Editor",
+                                lambda e: self.navigate("Visual Editor"),
+                                ft.Icons.DESIGN_SERVICES,
+                            ),
+                            self.action_button(
+                                "Projects",
+                                lambda e: self.navigate("Projects"),
+                                ft.Icons.FOLDER,
+                            ),
+                            self.action_button(
+                                "Build",
+                                lambda e: self.navigate("Build"),
+                                ft.Icons.BUILD,
+                            ),
+                            self.action_button(
+                                "Settings",
+                                lambda e: self.navigate("Settings"),
+                                ft.Icons.SETTINGS,
+                            ),
+                        ],
+                    ),
+                ]),
+            ],
+        )
+
+    def stat_card(self, label, value, icon):
+
+        return ft.Container(
+            expand=True,
+            padding=18,
+            bgcolor=PANEL,
+            border_radius=12,
+            content=ft.Column(
+                spacing=8,
+                controls=[
+                    ft.Icon(icon, color=GREEN, size=22),
+                    ft.Text(
+                        value,
+                        size=22,
+                        weight=ft.FontWeight.BOLD,
+                        color=TEXT,
+                    ),
+                    ft.Text(
+                        label,
+                        size=10,
+                        color=MUTED,
+                    ),
+                ],
+            ),
+        )
+
+    # ========================================================
+    # PROJECT MANAGEMENT
+    # ========================================================
+
+    def create_project(self, e=None):
+
+        self.project_name_input = ft.TextField(
+            label="Project name",
+            value="MyApplication",
+            autofocus=True,
+            border_color=GREEN,
+        )
+
+        def create(e):
+
+            name = safe_name(self.project_name_input.value)
+
+            path = PROJECTS_DIR / name
+
+            if path.exists():
+                self.notify("Project already exists", RED)
+                return
+
+            path.mkdir(parents=True)
+
+            (path / "assets").mkdir()
+            (path / "src").mkdir()
+
+            self.current_project = name
+            self.current_project_path = path
+
+            self.components = []
+            self.selected_component = None
+
+            self.undo_stack.clear()
+            self.redo_stack.clear()
+
+            self.save_project()
+
+            self.page.pop_dialog()
+            self.navigate("Visual Editor")
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text("Create Project"),
+                content=self.project_name_input,
+                actions=[
+                    ft.TextButton(
+                        "Cancel",
+                        on_click=lambda e: self.page.pop_dialog(),
+                    ),
+                    ft.Button(
+                        "Create",
+                        on_click=create,
+                    ),
+                ],
+            )
+        )
+
+    def open_project(self, name):
+
+        path = PROJECTS_DIR / name
+        file = path / "project.json"
+
+        if not file.exists():
+            self.notify("Project data not found", RED)
+            return
+
+        data = load_json(file, {})
+
+        self.current_project = name
+        self.current_project_path = path
+
+        self.components = data.get("components", [])
+        self.selected_component = None
+
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+
+        self.navigate("Visual Editor")
+
+    def projects_view(self):
+
         projects = [
             p for p in PROJECTS_DIR.iterdir()
             if p.is_dir()
         ]
 
-        top = ft.Row(
-            controls=[
-                self.stat_card(
-                    "PROJECTS",
-                    str(len(projects)),
-                    "Created workspaces",
-                ),
-                self.stat_card(
-                    "CURRENT VERSION",
-                    APP_VERSION,
-                    f"Build {BUILD_NUMBER}",
-                ),
-                self.stat_card(
-                    "PLATFORM",
-                    "WINDOWS",
-                    "Desktop application",
-                ),
-                self.stat_card(
-                    "ENGINE",
-                    "FLET",
-                    "Python powered",
-                ),
-            ],
-            spacing=12,
-        )
+        cards = []
 
-        recent = []
+        for project in projects:
 
-        for folder in sorted(
-            projects,
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )[:5]:
-            recent.append(
+            cards.append(
                 ft.Container(
+                    padding=15,
+                    border_radius=10,
+                    bgcolor=PANEL,
                     content=ft.Row(
                         controls=[
-                            ft.Text("▣", size=20, color=GREEN),
+                            ft.Icon(
+                                ft.Icons.FOLDER,
+                                color=GREEN,
+                                size=25,
+                            ),
                             ft.Column(
+                                expand=True,
+                                spacing=3,
                                 controls=[
                                     ft.Text(
-                                        folder.name,
+                                        project.name,
                                         color=TEXT,
                                         weight=ft.FontWeight.BOLD,
-                                        size=13,
                                     ),
                                     ft.Text(
-                                        str(folder),
+                                        "Appitcrat Project",
                                         color=MUTED,
                                         size=10,
                                     ),
                                 ],
-                                spacing=2,
-                                expand=True,
                             ),
                             self.action_button(
                                 "Open",
-                                lambda e, p=folder: self.open_project(p),
+                                lambda e, n=project.name: self.open_project(n),
+                            ),
+                            self.action_button(
+                                "Archive",
+                                lambda e, n=project.name: self.archive_project(n),
                             ),
                         ],
                     ),
-                    padding=10,
-                    bgcolor=PANEL_2,
-                    border_radius=9,
                 )
             )
 
-        if not recent:
-            recent = [
-                ft.Text(
-                    "No projects yet. Create your first project to begin.",
-                    color=MUTED,
-                )
-            ]
+        return ft.Column(
+            expand=True,
+            spacing=15,
+            controls=[
+                self.heading(
+                    "Projects",
+                    "Manage your application projects",
+                ),
+                self.action_button(
+                    "New Project",
+                    self.create_project,
+                    ft.Icons.ADD,
+                    True,
+                ),
+                *cards,
+            ],
+        )
+
+    def archive_project(self, name):
+
+        path = PROJECTS_DIR / name
+        archive = PROJECTS_DIR / "_Archive"
+        archive.mkdir(exist_ok=True)
+
+        destination = archive / (
+            name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S")
+        )
+
+        try:
+            shutil.move(str(path), str(destination))
+            self.notify("Project archived")
+            self.navigate("Projects")
+        except Exception as error:
+            self.notify(str(error), RED)
+
+    # ========================================================
+    # PROJECT SAVE / HISTORY
+    # ========================================================
+
+    def project_data(self):
+
+        return {
+            "name": self.current_project,
+            "version": APP_VERSION,
+            "updated": datetime.now().isoformat(),
+            "components": self.components,
+        }
+
+    def save_project(self, save_history=True):
+
+        if not self.current_project_path:
+            return
+
+        if save_history:
+            self.undo_stack.append(deepcopy(self.components))
+
+            if len(self.undo_stack) > 60:
+                self.undo_stack.pop(0)
+
+            self.redo_stack.clear()
+
+        save_json(
+            self.current_project_path / "project.json",
+            self.project_data(),
+        )
+
+    def undo(self, e=None):
+
+        if not self.undo_stack:
+            self.notify("Nothing to undo")
+            return
+
+        self.redo_stack.append(deepcopy(self.components))
+        self.components = self.undo_stack.pop()
+
+        self.selected_component = None
+        self.save_project(False)
+        self.navigate("Visual Editor")
+
+    def redo(self, e=None):
+
+        if not self.redo_stack:
+            self.notify("Nothing to redo")
+            return
+
+        self.undo_stack.append(deepcopy(self.components))
+        self.components = self.redo_stack.pop()
+
+        self.selected_component = None
+        self.save_project(False)
+        self.navigate("Visual Editor")
+
+    # ========================================================
+    # VISUAL EDITOR
+    # ========================================================
+
+    def visual_editor_view(self):
+
+        if not self.current_project:
+            return ft.Column(
+                spacing=15,
+                controls=[
+                    self.heading(
+                        "Visual Editor",
+                        "Create a project before editing.",
+                    ),
+                    self.action_button(
+                        "Create Project",
+                        self.create_project,
+                        ft.Icons.ADD,
+                        True,
+                    ),
+                    self.action_button(
+                        "Open Projects",
+                        lambda e: self.navigate("Projects"),
+                    ),
+                ],
+            )
 
         return ft.Column(
+            expand=True,
+            spacing=12,
             controls=[
-                ft.Container(
-                    padding=24,
-                    border_radius=16,
-                    bgcolor="#142019",
-                    content=ft.Row(
-                        controls=[
-                            ft.Column(
-                                controls=[
-                                    ft.Text(
-                                        "BUILD SOMETHING GREAT.",
-                                        size=11,
-                                        color=GREEN,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    ft.Text(
-                                        "Your app-building workspace.",
-                                        size=25,
-                                        color=TEXT,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    ft.Text(
-                                        "Design visually, edit code, preview and package Windows apps.",
-                                        size=12,
-                                        color=MUTED,
-                                    ),
-                                    self.action_button(
-                                        "Create New Project  →",
-                                        lambda e: self.create_project(),
-                                        True,
-                                    ),
-                                ],
-                                spacing=10,
-                                expand=True,
-                            ),
-                            ft.Container(
-                                content=ft.Text(
-                                    "</>",
-                                    size=54,
-                                    color=GREEN,
+                ft.Row(
+                    controls=[
+                        ft.Column(
+                            expand=True,
+                            spacing=3,
+                            controls=[
+                                ft.Text(
+                                    self.current_project,
+                                    size=20,
+                                    color=TEXT,
                                     weight=ft.FontWeight.BOLD,
                                 ),
-                                width=130,
-                                height=130,
-                                alignment=ft.Alignment.CENTER,
-                                bgcolor="#1D2B21",
-                                border_radius=20,
+                                ft.Text(
+                                    "Visual Editor",
+                                    color=MUTED,
+                                    size=11,
+                                ),
+                            ],
+                        ),
+                        self.action_button(
+                            "Undo",
+                            self.undo,
+                            ft.Icons.UNDO,
+                        ),
+                        self.action_button(
+                            "Redo",
+                            self.redo,
+                            ft.Icons.REDO,
+                        ),
+                        self.action_button(
+                            "Save",
+                            lambda e: self.save_and_notify(),
+                            ft.Icons.SAVE,
+                            True,
+                        ),
+                    ],
+                ),
+
+                ft.Row(
+                    expand=True,
+                    spacing=12,
+                    vertical_alignment=ft.CrossAxisAlignment.START,
+                    controls=[
+                        ft.Container(
+                            width=210,
+                            content=self.components_panel(),
+                        ),
+
+                        ft.Container(
+                            expand=True,
+                            content=self.canvas_view(),
+                        ),
+
+                        ft.Container(
+                            width=260,
+                            content=self.properties_panel(),
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+    def save_and_notify(self):
+
+        self.save_project()
+        self.notify("Project saved successfully")
+
+    # ========================================================
+    # COMPONENTS PANEL
+    # ========================================================
+
+    def components_panel(self):
+
+        controls = [
+            ft.Text(
+                "COMPONENTS",
+                size=12,
+                color=GREEN,
+                weight=ft.FontWeight.BOLD,
+            )
+        ]
+
+        for category in (
+            "Basic",
+            "Input",
+            "Layout",
+            "Media",
+        ):
+
+            controls.append(
+                ft.Text(
+                    category,
+                    color=MUTED,
+                    size=10,
+                    weight=ft.FontWeight.BOLD,
+                )
+            )
+
+            category_items = {
+                "Basic": ["Text", "Button", "Divider"],
+                "Input": ["TextField", "Checkbox", "Switch"],
+                "Layout": ["Container", "Card"],
+                "Media": ["Image"],
+            }
+
+            for name in category_items[category]:
+
+                controls.append(
+                    ft.Container(
+                        padding=10,
+                        border_radius=7,
+                        bgcolor=PANEL2,
+                        ink=True,
+                        on_click=lambda e, n=name: self.add_component(n),
+                        content=ft.Row(
+                            spacing=8,
+                            controls=[
+                                ft.Icon(
+                                    ft.Icons.ADD_CIRCLE_OUTLINE,
+                                    size=15,
+                                    color=GREEN,
+                                ),
+                                ft.Text(
+                                    name,
+                                    color=TEXT,
+                                    size=11,
+                                ),
+                            ],
+                        ),
+                    )
+                )
+
+        controls.extend([
+            ft.Divider(color="#29362D"),
+            ft.Text(
+                "LAYERS",
+                size=11,
+                color=GREEN,
+                weight=ft.FontWeight.BOLD,
+            ),
+        ])
+
+        for index, component in enumerate(self.components):
+
+            selected = (
+                self.selected_component == component.get("id")
+            )
+
+            controls.append(
+                ft.Container(
+                    padding=8,
+                    border_radius=7,
+                    bgcolor=HOVER if selected else PANEL2,
+                    ink=True,
+                    on_click=lambda e, c=component: self.select_component(c),
+                    content=ft.Row(
+                        spacing=6,
+                        controls=[
+                            ft.Icon(
+                                ft.Icons.WIDGETS_OUTLINED,
+                                size=14,
+                                color=GREEN,
+                            ),
+                            ft.Text(
+                                component.get("name", "Component"),
+                                size=10,
+                                color=TEXT,
+                                expand=True,
                             ),
                         ],
                     ),
-                ),
-                top,
-                ft.Row(
-                    controls=[
-                        ft.Container(
-                            content=ft.Column(
-                                controls=[
-                                    ft.Text(
-                                        "RECENT PROJECTS",
-                                        size=12,
-                                        color=TEXT,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    *recent,
-                                ],
-                                spacing=10,
-                            ),
-                            expand=True,
-                        ),
-                        self.card(
-                            ft.Column(
-                                controls=[
-                                    ft.Text(
-                                        "QUICK START",
-                                        size=12,
-                                        color=GREEN,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    self.quick_action(
-                                        "＋  New project",
-                                        lambda e: self.create_project(),
-                                    ),
-                                    self.quick_action(
-                                        "▤  Visual editor",
-                                        lambda e: self.navigate("Visual Editor"),
-                                    ),
-                                    self.quick_action(
-                                        "</>  Code editor",
-                                        lambda e: self.navigate("Code Editor"),
-                                    ),
-                                    self.quick_action(
-                                        "▶  Build EXE",
-                                        lambda e: self.navigate("Build"),
-                                    ),
-                                ],
-                                spacing=10,
-                            ),
-                            padding=16,
-                        ),
-                    ],
-                    spacing=12,
-                    expand=True,
-                ),
-            ],
-            spacing=14,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
-        )
+                )
+            )
 
-    def stat_card(self, label, value, description):
-        return self.card(
-            ft.Column(
-                controls=[
-                    ft.Text(
-                        label,
-                        size=10,
-                        color=MUTED,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        value,
-                        size=23,
-                        color=GREEN,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        description,
-                        size=10,
-                        color=MUTED,
-                    ),
-                ],
-                spacing=5,
-            ),
-            padding=15,
+        return self.panel(
+            controls,
+            padding=12,
             expand=True,
         )
 
-    def quick_action(self, label, callback):
-        return ft.Container(
-            content=ft.Text(label, color=TEXT, size=12),
-            bgcolor=PANEL_2,
-            padding=11,
-            border_radius=8,
-            on_click=callback,
+    def add_component(self, name):
+
+        component = deepcopy(COMPONENTS[name])
+
+        component["id"] = (
+            datetime.now().strftime("%H%M%S%f")
         )
 
-    def create_project(self):
-        name = (
-            self.project_name_input.value.strip()
-            or "My Awesome App"
-        )
+        self.components.append(component)
 
-        folder = PROJECTS_DIR / slugify(name)
+        self.selected_component = component["id"]
 
-        if folder.exists():
-            self.log(f"Project already exists: {folder.name}")
-            self.status_text.value = "Project already exists"
-            self.render()
-            return
-
-        folder.mkdir(parents=True, exist_ok=True)
-
-        self.design = default_design()
-        self.design["name"] = name
-
-        write_json(folder / "design.json", self.design)
-
-        write_json(
-            folder / "project.json",
-            {
-                "name": name,
-                "version": APP_VERSION,
-                "build": BUILD_NUMBER,
-                "created": datetime.now().isoformat(timespec="seconds"),
-                "framework": "Flet",
-            },
-        )
-
-        (folder / "main.py").write_text(
-            make_generated_code(self.design),
-            encoding="utf-8",
-        )
-
-        (folder / "README.md").write_text(
-            f"# {name}\n\nCreated with Appitcrat {APP_VERSION}.\n",
-            encoding="utf-8",
-        )
-
-        (folder / "assets").mkdir(exist_ok=True)
-
-        self.open_project(folder)
-
-    def open_project(self, folder: Path):
-        self.current_project = folder
-
-        self.design = read_json(
-            folder / "design.json",
-            default_design(),
-        )
-
-        self.selected_id = (
-            self.design.get("components", [{}])[0].get("id")
-            if self.design.get("components")
-            else None
-        )
-
-        self.log(f"Opened project: {folder.name}")
-        self.status_text.value = f"Project: {folder.name}"
+        self.save_project()
 
         self.navigate("Visual Editor")
 
-    def save_project(self):
-        if not self.current_project:
-            self.status_text.value = "Create or open a project first"
-            self.render()
-            return
+    # ========================================================
+    # CANVAS
+    # ========================================================
 
-        write_json(
-            self.current_project / "design.json",
-            self.design,
-        )
-
-        project_info = read_json(
-            self.current_project / "project.json",
-            {},
-        )
-
-        project_info.update(
-            {
-                "name": self.design.get(
-                    "name",
-                    self.current_project.name,
-                ),
-                "version": APP_VERSION,
-                "build": BUILD_NUMBER,
-            }
-        )
-
-        write_json(
-            self.current_project / "project.json",
-            project_info,
-        )
-
-        self.status_text.value = "All changes saved"
-        self.log("Project design saved.")
-        self.page.update()
-
-    def add_component(self, kind):
-        if not self.current_project:
-            self.status_text.value = "Create a project first"
-            self.render()
-            return
-
-        number = len(self.design["components"]) + 1
-
-        defaults = {
-            "Text": {
-                "text": "New Text",
-                "size": 20,
-                "color": "#202020",
-                "background": "transparent",
-            },
-            "Button": {
-                "text": "Click Me",
-                "size": 16,
-                "color": "#101510",
-                "background": GREEN,
-            },
-            "TextField": {
-                "text": "Enter text...",
-                "size": 14,
-                "color": "#202020",
-                "background": "#F1F3F1",
-            },
-            "Container": {
-                "text": "Container",
-                "size": 16,
-                "color": "#202020",
-                "background": "#E8EEE9",
-            },
-            "Image": {
-                "text": "Image placeholder",
-                "size": 14,
-                "color": "#202020",
-                "background": "#DDE5DE",
-            },
-        }
-
-        item = {
-            "id": f"component_{number}",
-            "type": kind,
-            **defaults[kind],
-            "width": 320,
-            "height": 58,
-        }
-
-        self.design["components"].append(item)
-        self.selected_id = item["id"]
-
-        self.save_project()
-        self.render()
-
-    def selected_component(self):
-        for item in self.design.get("components", []):
-            if item.get("id") == self.selected_id:
-                return item
-
-        return None
-
-    def update_selected(self, key, value):
-        item = self.selected_component()
-
-        if item is not None:
-            if key in ("size", "width", "height"):
-                try:
-                    value = int(value)
-                except (TypeError, ValueError):
-                    return
-
-            item[key] = value
-
-    def visual_editor_view(self):
-        if not self.current_project:
-            return self.empty_project_prompt()
-
-        components = self.design.get("components", [])
-
-        palette = ft.Column(
-            controls=[
-                ft.Text(
-                    "COMPONENTS",
-                    size=11,
-                    color=GREEN,
-                    weight=ft.FontWeight.BOLD,
-                ),
-                *[
-                    self.palette_button(name)
-                    for name in [
-                        "Text",
-                        "Button",
-                        "TextField",
-                        "Container",
-                        "Image",
-                    ]
-                ],
-                ft.Divider(color=BORDER),
-                ft.Text(
-                    "CANVAS",
-                    size=11,
-                    color=GREEN,
-                    weight=ft.FontWeight.BOLD,
-                ),
-                ft.TextField(
-                    label="Width",
-                    value=str(self.design.get("width", 420)),
-                    dense=True,
-                    on_change=lambda e: self.set_canvas_value(
-                        "width",
-                        e.control.value,
-                    ),
-                ),
-                ft.TextField(
-                    label="Height",
-                    value=str(self.design.get("height", 760)),
-                    dense=True,
-                    on_change=lambda e: self.set_canvas_value(
-                        "height",
-                        e.control.value,
-                    ),
-                ),
-                ft.TextField(
-                    label="Background",
-                    value=self.design.get("background", "#FFFFFF"),
-                    dense=True,
-                    on_change=lambda e: self.set_canvas_value(
-                        "background",
-                        e.control.value,
-                    ),
-                ),
-                self.action_button(
-                    "Save Design",
-                    lambda e: self.save_project(),
-                    True,
-                ),
-            ],
-            spacing=8,
-        )
+    def canvas_view(self):
 
         canvas_items = []
 
-        for item in components:
+        for component in self.components:
+
+            if not component.get("visible", True):
+                continue
+
+            selected = (
+                component.get("id") == self.selected_component
+            )
+
             canvas_items.append(
-                self.preview_component(
-                    item,
-                    selectable=True,
+                ft.GestureDetector(
+                    on_tap=lambda e, c=component: self.select_component(c),
+                    content=ft.Container(
+                        width=component.get("width", 200),
+                        height=component.get("height", 50),
+                        padding=component.get("padding", 8),
+                        border_radius=component.get("radius", 0),
+                        bgcolor=component.get("bgcolor", PANEL),
+                        border=ft.Border.all(
+                            2 if selected else 1,
+                            GREEN if selected else "#29362D",
+                        ),
+                        alignment=ft.Alignment.CENTER,
+                        content=self.preview_component(component),
+                    ),
                 )
             )
 
-        canvas = ft.Container(
-            content=ft.Column(
-                controls=(
-                    canvas_items
-                    or [
-                        ft.Text(
-                            "Add components from the left panel.",
-                            color=MUTED,
-                        )
-                    ]
-                ),
-                spacing=10,
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-            width=470,
-            bgcolor=self.design.get("background", "#FFFFFF"),
-            padding=18,
-            border_radius=12,
-            border=ft.Border.all(1, BORDER),
-            alignment=ft.Alignment.TOP_CENTER,
-        )
-
-        selected = self.selected_component()
-        props = self.properties_panel(selected)
-
-        return ft.Row(
-            controls=[
-                self.card(palette, padding=14),
+        if not canvas_items:
+            canvas_items.append(
                 ft.Container(
+                    padding=30,
                     content=ft.Column(
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
-                            ft.Row(
-                                controls=[
-                                    ft.Text(
-                                        "DESIGN CANVAS",
-                                        size=11,
-                                        color=TEXT,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    ft.Container(expand=True),
-                                    self.action_button(
-                                        "Save",
-                                        lambda e: self.save_project(),
-                                        True,
-                                    ),
-                                ]
+                            ft.Icon(
+                                ft.Icons.DESIGN_SERVICES,
+                                size=40,
+                                color=MUTED,
                             ),
-                            ft.Container(
-                                content=canvas,
-                                expand=True,
-                                alignment=ft.Alignment.TOP_CENTER,
+                            ft.Text(
+                                "Your canvas is empty",
+                                color=TEXT,
+                                size=16,
+                            ),
+                            ft.Text(
+                                "Add components from the left panel.",
+                                color=MUTED,
+                                size=11,
                             ),
                         ],
-                        expand=True,
                     ),
-                    expand=True,
-                ),
-                self.card(props, padding=14),
-            ],
-            spacing=12,
-            expand=True,
-            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-        )
-
-    def set_canvas_value(self, key, value):
-        if key in ("width", "height"):
-            try:
-                self.design[key] = max(
-                    100,
-                    min(1600, int(value)),
                 )
-            except ValueError:
-                return
-        else:
-            self.design[key] = value
-
-    def palette_button(self, name):
-        return ft.Button(
-            content=ft.Text(
-                "＋  " + name,
-                color=TEXT,
-                size=12,
-            ),
-            on_click=lambda e, n=name: self.add_component(n),
-            bgcolor=PANEL_2,
-        )
-
-    def preview_component(self, item, selectable=False):
-        kind = item.get("type", "Text")
-        value = item.get("text", "")
-        color = item.get("color", "#202020")
-        bg = item.get("background", "transparent")
-        size = item.get("size", 16)
-
-        width = min(int(item.get("width", 320)), 420)
-        height = min(int(item.get("height", 58)), 300)
-
-        if kind == "Text":
-            child = ft.Text(
-                value,
-                size=size,
-                color=color,
-                text_align=ft.TextAlign.CENTER,
-            )
-
-        elif kind == "Button":
-            child = ft.Button(
-                content=ft.Text(value, color=color),
-                bgcolor=bg,
-            )
-
-        elif kind == "TextField":
-            child = ft.TextField(
-                label=value,
-                width=width,
-                dense=True,
-            )
-
-        elif kind == "Image":
-            child = ft.Column(
-                controls=[
-                    ft.Text("▧", size=30, color=color),
-                    ft.Text(value, color=color, size=11),
-                ],
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=0,
-            )
-
-        else:
-            child = ft.Text(
-                value,
-                color=color,
-                size=size,
             )
 
         return ft.Container(
-            content=child,
-            width=width,
-            height=height,
-            bgcolor=None if bg == "transparent" else bg,
-            alignment=ft.Alignment.CENTER,
-            border=(
-                ft.Border.all(2, GREEN)
-                if selectable and item.get("id") == self.selected_id
-                else ft.Border.all(1, "#D8DED9")
-            ),
-            border_radius=8,
-            on_click=(
-                lambda e, cid=item.get("id"): self.select_component(cid)
-            ) if selectable else None,
-        )
-
-    def select_component(self, component_id):
-        self.selected_id = component_id
-        self.render()
-
-    def properties_panel(self, item):
-        if not item:
-            return ft.Column(
+            expand=True,
+            padding=20,
+            border_radius=12,
+            bgcolor="#0D130F",
+            border=ft.Border.all(1, "#29362D"),
+            content=ft.Column(
+                scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(
-                        "PROPERTIES",
-                        size=11,
+                        "DESIGN CANVAS",
+                        color=MUTED,
+                        size=10,
+                    ),
+                    ft.Container(
+                        width=650,
+                        padding=20,
+                        bgcolor="#101812",
+                        border_radius=12,
+                        content=ft.Column(
+                            spacing=10,
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=canvas_items,
+                        ),
+                    ),
+                ],
+            ),
+        )
+
+    # ========================================================
+    # COMPONENT PREVIEW
+    # ========================================================
+
+    def preview_component(self, component):
+
+        kind = component.get("type", "Text")
+        content = component.get("content", "")
+        color = component.get("color", TEXT)
+        size = component.get("font_size", 14)
+        bold = component.get("bold", False)
+
+        if kind == "Text":
+
+            return ft.Text(
+                content,
+                color=color,
+                size=size,
+                weight=ft.FontWeight.BOLD if bold else None,
+                text_align=ft.TextAlign.CENTER,
+            )
+
+        if kind == "Button":
+
+            return ft.Text(
+                content,
+                color=color,
+                size=size,
+                weight=ft.FontWeight.BOLD,
+            )
+
+        if kind == "TextField":
+
+            return ft.Text(
+                content,
+                color=MUTED,
+                size=size,
+            )
+
+        if kind == "Checkbox":
+
+            return ft.Row(
+                spacing=6,
+                alignment=ft.MainAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.CHECK_BOX_OUTLINE_BLANK,
                         color=GREEN,
-                        weight=ft.FontWeight.BOLD,
+                        size=17,
                     ),
                     ft.Text(
-                        "Select a component on the canvas.",
-                        size=12,
-                        color=MUTED,
+                        content,
+                        color=color,
+                        size=size,
                     ),
                 ],
             )
 
-        fields = []
+        if kind == "Switch":
 
-        for key, label in [
-            ("text", "Text / Label"),
-            ("size", "Font size"),
+            return ft.Row(
+                spacing=6,
+                alignment=ft.MainAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.TOGGLE_OFF,
+                        color=GREEN,
+                        size=20,
+                    ),
+                    ft.Text(
+                        content,
+                        color=color,
+                        size=size,
+                    ),
+                ],
+            )
+
+        if kind == "Divider":
+
+            return ft.Divider(color=color, thickness=2)
+
+        if kind == "Image":
+
+            image_path = Path(content)
+
+            if self.current_project_path:
+                image_path = self.current_project_path / content
+
+            if image_path.exists():
+                return ft.Image(
+                    src=str(image_path),
+                    fit=ft.BoxFit.CONTAIN,
+                    width=component.get("width", 200),
+                    height=component.get("height", 120),
+                )
+
+            return ft.Column(
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.IMAGE_OUTLINED,
+                        color=MUTED,
+                        size=28,
+                    ),
+                    ft.Text(
+                        "Image",
+                        color=MUTED,
+                        size=10,
+                    ),
+                ],
+            )
+
+        return ft.Text(
+            content,
+            color=color,
+            size=size,
+        )
+
+    # ========================================================
+    # SELECT COMPONENT
+    # ========================================================
+
+    def select_component(self, component):
+
+        self.selected_component = component.get("id")
+        self.navigate("Visual Editor")
+
+    # ========================================================
+    # PROPERTIES
+    # ========================================================
+
+    def properties_panel(self):
+
+        component = next(
+            (
+                c for c in self.components
+                if c.get("id") == self.selected_component
+            ),
+            None,
+        )
+
+        if not component:
+
+            return self.panel([
+                ft.Text(
+                    "PROPERTIES",
+                    color=GREEN,
+                    size=12,
+                    weight=ft.FontWeight.BOLD,
+                ),
+                ft.Icon(
+                    ft.Icons.TUNE,
+                    color=MUTED,
+                    size=30,
+                ),
+                ft.Text(
+                    "Select a component to edit its properties.",
+                    color=MUTED,
+                    size=11,
+                ),
+            ], expand=True)
+
+        controls = [
+            ft.Text(
+                "PROPERTIES",
+                color=GREEN,
+                size=12,
+                weight=ft.FontWeight.BOLD,
+            ),
+            ft.Text(
+                component.get("name", "Component"),
+                color=TEXT,
+                size=16,
+                weight=ft.FontWeight.BOLD,
+            ),
+        ]
+
+        fields = [
+            ("name", "Name"),
+            ("content", "Content"),
             ("width", "Width"),
             ("height", "Height"),
-            ("color", "Text color"),
-            ("background", "Background"),
-        ]:
-            fields.append(
+            ("font_size", "Font Size"),
+            ("color", "Text Color"),
+            ("bgcolor", "Background"),
+            ("radius", "Radius"),
+            ("padding", "Padding"),
+        ]
+
+        for key, label in fields:
+
+            controls.append(
+                ft.Text(
+                    label,
+                    color=MUTED,
+                    size=10,
+                )
+            )
+
+            controls.append(
                 ft.TextField(
-                    label=label,
-                    value=str(item.get(key, "")),
+                    value=str(component.get(key, "")),
                     dense=True,
-                    on_change=lambda e, k=key: self.update_selected(
+                    text_size=11,
+                    bgcolor=BG,
+                    color=TEXT,
+                    border_color="#29362D",
+                    focused_border_color=GREEN,
+                    on_submit=lambda e, k=key: self.update_property(
                         k,
                         e.control.value,
                     ),
                 )
             )
 
-        return ft.Column(
-            controls=[
-                ft.Text(
-                    "PROPERTIES",
-                    size=11,
-                    color=GREEN,
-                    weight=ft.FontWeight.BOLD,
+        controls.extend([
+            ft.Switch(
+                label="Visible",
+                value=component.get("visible", True),
+                active_color=GREEN,
+                on_change=lambda e: self.update_property(
+                    "visible",
+                    e.control.value,
                 ),
-                ft.Text(
-                    f"{item.get('type')}  ·  {item.get('id')}",
-                    size=10,
-                    color=MUTED,
-                ),
-                *fields,
-                self.action_button(
-                    "Apply Changes",
-                    lambda e: self.save_and_refresh(),
-                    True,
-                ),
-                self.action_button(
-                    "Delete Component",
-                    lambda e: self.delete_selected(),
-                ),
-            ],
-            spacing=9,
-            scroll=ft.ScrollMode.AUTO,
-        )
-
-    def save_and_refresh(self):
-        self.save_project()
-        self.render()
-
-    def delete_selected(self):
-        self.design["components"] = [
-            x for x in self.design["components"]
-            if x.get("id") != self.selected_id
-        ]
-
-        self.selected_id = (
-            self.design["components"][0]["id"]
-            if self.design["components"]
-            else None
-        )
-
-        self.save_project()
-        self.render()
-
-    def empty_project_prompt(self):
-        return self.card(
-            ft.Column(
-                controls=[
-                    ft.Text(
-                        "No project is open",
-                        size=22,
-                        color=TEXT,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        "Create a project or open one from Projects to use this workspace.",
-                        color=MUTED,
-                    ),
-                    self.action_button(
-                        "Create Project",
-                        lambda e: self.create_project(),
-                        True,
-                    ),
-                    self.action_button(
-                        "Browse Projects",
-                        lambda e: self.navigate("Projects"),
-                    ),
-                ],
-                spacing=12,
             ),
-            padding=24,
-        )
-
-    def code_editor_view(self):
-        if not self.current_project:
-            return self.empty_project_prompt()
-
-        files = sorted(
-            [
-                p for p in self.current_project.rglob("*")
-                if p.is_file()
-                and len(p.relative_to(self.current_project).parts) < 4
-            ]
-        )
-
-        file_buttons = [
-            ft.Container(
-                content=ft.Text(
-                    str(p.relative_to(self.current_project)),
-                    size=11,
-                    color=TEXT,
+            ft.Switch(
+                label="Bold",
+                value=component.get("bold", False),
+                active_color=GREEN,
+                on_change=lambda e: self.update_property(
+                    "bold",
+                    e.control.value,
                 ),
-                padding=8,
-                bgcolor=PANEL_2,
-                border_radius=6,
-                on_click=lambda e, path=p: self.load_code_file(path),
-            )
-            for p in files
+            ),
+            self.action_button(
+                "Apply Changes",
+                lambda e: self.apply_properties(),
+                ft.Icons.CHECK,
+                True,
+            ),
+            self.action_button(
+                "Duplicate",
+                lambda e: self.duplicate_component(),
+                ft.Icons.CONTENT_COPY,
+            ),
+            self.action_button(
+                "Delete",
+                lambda e: self.delete_component(),
+                ft.Icons.DELETE_OUTLINE,
+            ),
+            self.action_button(
+                "Move Up",
+                lambda e: self.move_component(-1),
+                ft.Icons.ARROW_UPWARD,
+            ),
+            self.action_button(
+                "Move Down",
+                lambda e: self.move_component(1),
+                ft.Icons.ARROW_DOWNWARD,
+            ),
+        ])
+
+        return self.panel(
+            controls,
+            padding=12,
+            expand=True,
+        )
+
+    def update_property(self, key, value):
+
+        component = next(
+            (
+                c for c in self.components
+                if c.get("id") == self.selected_component
+            ),
+            None,
+        )
+
+        if not component:
+            return
+
+        if key in ("width", "height", "font_size", "radius", "padding"):
+
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                return
+
+        component[key] = value
+
+        self.save_project()
+
+    def apply_properties(self):
+
+        self.save_project()
+        self.notify("Properties applied")
+        self.navigate("Visual Editor")
+
+    def duplicate_component(self):
+
+        component = next(
+            (
+                c for c in self.components
+                if c.get("id") == self.selected_component
+            ),
+            None,
+        )
+
+        if not component:
+            return
+
+        duplicate = deepcopy(component)
+
+        duplicate["id"] = datetime.now().strftime("%H%M%S%f")
+        duplicate["name"] += "_copy"
+
+        self.components.append(duplicate)
+        self.selected_component = duplicate["id"]
+
+        self.save_project()
+        self.navigate("Visual Editor")
+
+    def delete_component(self):
+
+        self.components = [
+            c for c in self.components
+            if c.get("id") != self.selected_component
         ]
 
-        return ft.Row(
-            controls=[
-                self.card(
-                    ft.Column(
-                        controls=[
-                            ft.Text(
-                                "EXPLORER",
-                                size=11,
-                                color=GREEN,
-                                weight=ft.FontWeight.BOLD,
-                            ),
-                            self.action_button(
-                                "＋ New Python File",
-                                lambda e: self.new_python_file(),
-                            ),
-                            *file_buttons,
-                        ],
-                        spacing=8,
-                        scroll=ft.ScrollMode.AUTO,
-                    ),
-                    padding=12,
-                ),
-                ft.Column(
-                    controls=[
-                        ft.Row(
-                            controls=[
-                                ft.Text(
-                                    (
-                                        str(self.code_file.relative_to(self.current_project))
-                                        if self.code_file
-                                        else "No file selected"
-                                    ),
-                                    color=TEXT,
-                                    size=12,
-                                ),
-                                ft.Container(expand=True),
-                                self.action_button(
-                                    "Save File",
-                                    lambda e: self.save_code_file(),
-                                    True,
-                                ),
-                                self.action_button(
-                                    "Generate from Design",
-                                    lambda e: self.generate_code(),
-                                ),
-                            ]
-                        ),
-                        self.code_editor,
-                    ],
-                    expand=True,
-                ),
-            ],
-            expand=True,
-            spacing=12,
+        self.selected_component = None
+
+        self.save_project()
+        self.navigate("Visual Editor")
+
+    def move_component(self, direction):
+
+        index = next(
+            (
+                i for i, c in enumerate(self.components)
+                if c.get("id") == self.selected_component
+            ),
+            None,
         )
 
-    def load_code_file(self, path):
-        self.code_file = path
+        if index is None:
+            return
 
-        try:
-            self.code_editor.value = path.read_text(
-                encoding="utf-8"
+        new_index = index + direction
+
+        if 0 <= new_index < len(self.components):
+
+            self.components[index], self.components[new_index] = (
+                self.components[new_index],
+                self.components[index],
             )
-        except Exception as exc:
-            self.code_editor.value = f"# Could not open file: {exc}"
 
-        self.render()
+            self.save_project()
+            self.navigate("Visual Editor")
 
-    def save_code_file(self):
-        if not self.code_file:
-            return
-
-        self.code_file.write_text(
-            self.code_editor.value or "",
-            encoding="utf-8",
-        )
-
-        self.log(f"Saved {self.code_file.name}")
-        self.status_text.value = "File saved"
-        self.page.update()
-
-    def new_python_file(self):
-        if not self.current_project:
-            return
-
-        path = self.current_project / "new_module.py"
-        index = 1
-
-        while path.exists():
-            path = self.current_project / f"new_module_{index}.py"
-            index += 1
-
-        path.write_text(
-            "# New Python module\n",
-            encoding="utf-8",
-        )
-
-        self.load_code_file(path)
+    # ========================================================
+    # CODE GENERATOR
+    # ========================================================
 
     def generate_code(self):
-        if not self.current_project:
+
+        lines = [
+            "import flet as ft",
+            "",
+            "",
+            "def main(page: ft.Page):",
+            "    page.title = 'Generated App'",
+            "    page.padding = 20",
+            "    page.bgcolor = '#FFFFFF'",
+            "",
+            "    page.add(",
+            "        ft.Column(",
+            "            controls=[",
+        ]
+
+        for component in self.components:
+
+            if not component.get("visible", True):
+                continue
+
+            kind = component.get("type")
+            content = str(component.get("content", ""))
+
+            content = content.replace("\\", "\\\\").replace("'", "\\'")
+
+            if kind == "Text":
+                lines.append(
+                    f"                ft.Text('{content}'),"
+                )
+
+            elif kind == "Button":
+                lines.append(
+                    f"                ft.Button('{content}'),"
+                )
+
+            elif kind == "TextField":
+                lines.append(
+                    f"                ft.TextField(hint_text='{content}'),"
+                )
+
+            elif kind == "Checkbox":
+                lines.append(
+                    f"                ft.Checkbox(label='{content}'),"
+                )
+
+            elif kind == "Switch":
+                lines.append(
+                    f"                ft.Switch(label='{content}'),"
+                )
+
+            elif kind == "Divider":
+                lines.append(
+                    "                ft.Divider(),"
+                )
+
+            else:
+                lines.append(
+                    f"                ft.Container(content=ft.Text('{content}')),"
+                )
+
+        lines.extend([
+            "            ],",
+            "            spacing=12,",
+            "        )",
+            "    )",
+            "",
+            "",
+            "ft.run(main)",
+        ])
+
+        return "\n".join(lines)
+
+    # ========================================================
+    # CODE EDITOR
+    # ========================================================
+
+    def code_editor_view(self):
+
+        code = self.generate_code()
+
+        self.code_editor = ft.TextField(
+            value=code,
+            multiline=True,
+            min_lines=25,
+            max_lines=45,
+            expand=True,
+            text_size=12,
+            color=TEXT,
+            bgcolor=BG,
+            border_color="#29362D",
+            focused_border_color=GREEN,
+        )
+
+        return ft.Column(
+            expand=True,
+            spacing=12,
+            controls=[
+                self.heading(
+                    "Code Editor",
+                    "Generated Python source code",
+                ),
+                ft.Row(
+                    controls=[
+                        self.action_button(
+                            "Refresh Code",
+                            lambda e: self.refresh_code(),
+                            ft.Icons.REFRESH,
+                        ),
+                        self.action_button(
+                            "Save main.py",
+                            lambda e: self.export_code(),
+                            ft.Icons.SAVE,
+                            True,
+                        ),
+                    ],
+                ),
+                self.code_editor,
+            ],
+        )
+
+    def refresh_code(self):
+
+        if self.code_editor:
+            self.code_editor.value = self.generate_code()
+            self.page.update()
+
+    def export_code(self):
+
+        if not self.current_project_path:
+            self.notify("Open a project first", RED)
             return
 
-        target = self.current_project / "main.py"
+        path = self.current_project_path / "main.py"
 
-        target.write_text(
-            make_generated_code(self.design),
+        path.write_text(
+            self.code_editor.value or self.generate_code(),
             encoding="utf-8",
         )
 
-        self.load_code_file(target)
-        self.log("Generated main.py from visual design.")
+        self.notify("main.py exported")
+
+    # ========================================================
+    # PREVIEW
+    # ========================================================
 
     def preview_view(self):
-        if not self.current_project:
-            return self.empty_project_prompt()
 
-        return ft.Column(
-            controls=[
-                ft.Row(
-                    controls=[
-                        ft.Text(
-                            "LIVE DESIGN PREVIEW",
-                            size=12,
-                            color=GREEN,
-                            weight=ft.FontWeight.BOLD,
-                        ),
-                        ft.Container(expand=True),
-                        self.action_button(
-                            "Refresh",
-                            lambda e: self.render(),
-                        ),
-                    ]
-                ),
+        items = []
+
+        for component in self.components:
+
+            if not component.get("visible", True):
+                continue
+
+            items.append(
                 ft.Container(
-                    content=ft.Column(
-                        controls=[
-                            self.preview_component(item)
-                            for item in self.design.get("components", [])
-                        ],
-                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                        spacing=12,
-                        scroll=ft.ScrollMode.AUTO,
-                    ),
-                    width=500,
-                    expand=True,
-                    bgcolor=self.design.get("background", "#FFFFFF"),
-                    padding=22,
-                    border_radius=14,
-                    alignment=ft.Alignment.TOP_CENTER,
-                ),
-            ],
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            expand=True,
-        )
-
-    def projects_view(self):
-        folders = sorted(
-            [
-                p for p in PROJECTS_DIR.iterdir()
-                if p.is_dir()
-            ],
-            key=lambda p: p.name.lower(),
-        )
-
-        rows = []
-
-        for folder in folders:
-            info = read_json(folder / "project.json", {})
-
-            rows.append(
-                ft.Container(
-                    content=ft.Row(
-                        controls=[
-                            ft.Text("▣", size=24, color=GREEN),
-                            ft.Column(
-                                controls=[
-                                    ft.Text(
-                                        info.get("name", folder.name),
-                                        color=TEXT,
-                                        weight=ft.FontWeight.BOLD,
-                                    ),
-                                    ft.Text(
-                                        f"Flet · {info.get('version', APP_VERSION)} · {folder}",
-                                        size=10,
-                                        color=MUTED,
-                                    ),
-                                ],
-                                spacing=3,
-                                expand=True,
-                            ),
-                            self.action_button(
-                                "Open",
-                                lambda e, p=folder: self.open_project(p),
-                            ),
-                            self.action_button(
-                                "Delete",
-                                lambda e, p=folder: self.delete_project(p),
-                            ),
-                        ],
-                    ),
-                    bgcolor=PANEL,
-                    padding=13,
-                    border_radius=10,
+                    width=component.get("width", 200),
+                    height=component.get("height", 50),
+                    padding=component.get("padding", 8),
+                    border_radius=component.get("radius", 0),
+                    bgcolor=component.get("bgcolor", PANEL),
+                    alignment=ft.Alignment.CENTER,
+                    content=self.preview_component(component),
                 )
             )
 
         return ft.Column(
+            expand=True,
+            spacing=15,
             controls=[
-                ft.Row(
-                    controls=[
-                        ft.Text(
-                            "PROJECT LIBRARY",
-                            size=13,
-                            color=GREEN,
-                            weight=ft.FontWeight.BOLD,
-                        ),
-                        ft.Container(expand=True),
-                        self.action_button(
-                            "＋ New Project",
-                            lambda e: self.create_project(),
-                            True,
-                        ),
-                    ]
+                self.heading(
+                    "Preview",
+                    "Live project preview",
                 ),
-                self.project_name_input,
-                *(
-                    rows
-                    if rows
-                    else [
-                        ft.Text(
-                            "Your projects will appear here.",
-                            color=MUTED,
-                        )
-                    ]
+                ft.Container(
+                    expand=True,
+                    alignment=ft.Alignment.TOP_CENTER,
+                    padding=20,
+                    bgcolor="#101812",
+                    border_radius=12,
+                    content=ft.Column(
+                        spacing=10,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=items or [
+                            ft.Text(
+                                "Nothing to preview",
+                                color=MUTED,
+                            )
+                        ],
+                    ),
                 ),
             ],
-            spacing=10,
-            scroll=ft.ScrollMode.AUTO,
-            expand=True,
         )
 
-    def delete_project(self, folder):
-        # Move projects to a recoverable archive.
-        archive = PROJECTS_DIR / "_Archive"
-        archive.mkdir(exist_ok=True)
-
-        target = archive / (
-            f"{folder.name}_"
-            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        )
-
-        try:
-            folder.rename(target)
-
-            if self.current_project == folder:
-                self.current_project = None
-
-            self.log(f"Moved project to archive: {target.name}")
-            self.render()
-
-        except Exception as exc:
-            self.log(f"Could not archive project: {exc}")
+    # ========================================================
+    # TERMINAL
+    # ========================================================
 
     def terminal_view(self):
-        return ft.Column(
-            controls=[
-                ft.Text(
-                    "OUTPUT CONSOLE",
-                    size=12,
-                    color=GREEN,
-                    weight=ft.FontWeight.BOLD,
-                ),
-                self.card(
-                    ft.Column(
-                        controls=[
-                            ft.Text(
-                                line,
-                                size=11,
-                                color=GREEN if "Ready" in line else MUTED,
-                            )
-                            for line in self.log_lines[-100:]
-                        ],
-                        spacing=5,
-                        scroll=ft.ScrollMode.AUTO,
-                    ),
-                    padding=14,
-                    expand=True,
-                ),
-                ft.Text(
-                    "Quick commands",
-                    size=11,
-                    color=MUTED,
-                ),
-                ft.Row(
-                    controls=[
-                        self.action_button(
-                            "Python Version",
-                            lambda e: self.run_command(
-                                [sys.executable, "--version"]
-                            ),
-                        ),
-                        self.action_button(
-                            "Flet Version",
-                            lambda e: self.run_command(
-                                [sys.executable, "-m", "flet", "--version"]
-                            ),
-                        ),
-                        self.action_button(
-                            "List Files",
-                            lambda e: self.run_command(
-                                ["cmd", "/c", "dir"]
-                            ),
-                        ),
-                    ],
-                    wrap=True,
-                ),
-            ],
+
+        self.terminal_output = ft.TextField(
+            multiline=True,
+            read_only=True,
             expand=True,
+            min_lines=20,
+            text_size=12,
+            bgcolor=BG,
+            color=GREEN,
+            border_color="#29362D",
         )
 
-    def run_command(self, command):
+        command_input = ft.TextField(
+            hint_text="Enter command...",
+            expand=True,
+            bgcolor=BG,
+            color=TEXT,
+            border_color="#29362D",
+        )
+
+        def run_command(e):
+
+            command = command_input.value.strip()
+
+            if not command:
+                return
+
+            command_input.value = ""
+
+            self.run_terminal_command(command)
+
+        return ft.Column(
+            expand=True,
+            spacing=12,
+            controls=[
+                self.heading(
+                    "Terminal",
+                    "Run development commands",
+                ),
+                self.terminal_output,
+                ft.Row(
+                    controls=[
+                        command_input,
+                        self.action_button(
+                            "Run",
+                            run_command,
+                            ft.Icons.PLAY_ARROW,
+                            True,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+    def run_terminal_command(self, command):
+
         def worker():
+
             try:
-                cwd = (
-                    self.current_project
-                    if self.current_project
-                    else ROOT
-                )
 
                 result = subprocess.run(
                     command,
-                    cwd=cwd,
+                    shell=True,
+                    cwd=str(self.current_project_path or ROOT),
                     capture_output=True,
                     text=True,
-                    timeout=30,
-                    shell=False,
+                    timeout=60,
                 )
 
-                output = (
-                    result.stdout or ""
-                ) + (
-                    result.stderr or ""
-                )
+                output = result.stdout + result.stderr
 
-                self.log("$ " + " ".join(command))
+                if not output:
+                    output = f"Exit code: {result.returncode}"
 
-                for line in output.strip().splitlines()[-35:]:
-                    self.log(line)
+            except Exception as error:
+                output = str(error)
 
-                self.log(
-                    f"Process finished with exit code {result.returncode}"
-                )
+            self.console_lines.append(
+                f"> {command}\n{output}"
+            )
 
-            except Exception as exc:
-                self.log(f"Command error: {exc}")
+            def update_ui():
 
-            self.page.call_from_thread(self.render)
+                if self.terminal_output:
+                    self.terminal_output.value = "\n\n".join(
+                        self.console_lines[-100:]
+                    )
+                    self.page.update()
+
+            self.page.run_thread(update_ui)
 
         threading.Thread(
             target=worker,
             daemon=True,
         ).start()
 
+    # ========================================================
+    # PROBLEMS
+    # ========================================================
+
     def problems_view(self):
+
+        return ft.Column(
+            expand=True,
+            spacing=15,
+            controls=[
+                self.heading(
+                    "Problems",
+                    "Project diagnostics",
+                ),
+                ft.Container(
+                    padding=20,
+                    bgcolor=PANEL,
+                    border_radius=12,
+                    content=ft.Column(
+                        controls=[
+                            ft.Icon(
+                                ft.Icons.CHECK_CIRCLE_OUTLINE,
+                                color=GREEN,
+                                size=35,
+                            ),
+                            ft.Text(
+                                "No diagnostics have been run.",
+                                color=TEXT,
+                            ),
+                            self.action_button(
+                                "Check Project",
+                                lambda e: self.check_project(),
+                                ft.Icons.SEARCH,
+                                True,
+                            ),
+                        ],
+                    ),
+                ),
+            ],
+        )
+
+    def check_project(self):
+
         problems = []
 
-        if self.current_project:
-            for path in self.current_project.glob("*.py"):
-                try:
-                    compile(
-                        path.read_text(encoding="utf-8"),
-                        str(path),
-                        "exec",
-                    )
-
-                except SyntaxError as exc:
-                    problems.append(
-                        f"{path.name}:{exc.lineno} — {exc.msg}"
-                    )
-
-                except Exception as exc:
-                    problems.append(
-                        f"{path.name} — {exc}"
-                    )
-
-        return self.card(
-            ft.Column(
-                controls=[
-                    ft.Row(
-                        controls=[
-                            ft.Text(
-                                "PROBLEMS",
-                                size=12,
-                                color=GREEN,
-                                weight=ft.FontWeight.BOLD,
-                            ),
-                            ft.Container(expand=True),
-                            self.action_button(
-                                "Run Syntax Check",
-                                lambda e: self.render(),
-                            ),
-                        ]
-                    ),
-                    ft.Text(
-                        f"{len(problems)} issue(s) found",
-                        color=TEXT,
-                        size=14,
-                    ),
-                    *(
-                        [
-                            ft.Text(x, color=RED, size=12)
-                            for x in problems
-                        ]
-                        if problems
-                        else [
-                            ft.Text(
-                                "No Python syntax errors found in the project's root files.",
-                                color=GREEN,
-                                size=12,
-                            )
-                        ]
-                    ),
-                ],
-                spacing=12,
-            ),
-            padding=18,
-        )
-
-    def search_project(self, e=None):
         if not self.current_project:
-            self.log("Open a project before searching.")
-            self.render()
-            return
+            problems.append("No project is open.")
 
-        query = self.search_input.value.strip()
+        if self.current_project_path:
 
-        if not query:
-            return
+            if not (self.current_project_path / "project.json").exists():
+                problems.append("Missing project.json")
 
-        matches = []
+        self.problems = problems
 
-        for path in self.current_project.rglob("*"):
-            if path.is_file() and path.stat().st_size < 1_000_000:
-                try:
-                    lines = path.read_text(
-                        encoding="utf-8"
-                    ).splitlines()
+        if problems:
+            self.notify(f"{len(problems)} problem(s) found", RED)
+        else:
+            self.notify("Project check completed successfully")
 
-                    for number, line in enumerate(lines, 1):
-                        if query.lower() in line.lower():
-                            matches.append(
-                                f"{path.relative_to(self.current_project)}:"
-                                f"{number}: {line.strip()}"
-                            )
-
-                except Exception:
-                    pass
-
-        self.log(
-            f"Search '{query}': {len(matches)} match(es)"
-        )
-
-        for match in matches[:50]:
-            self.log(match)
-
-        self.navigate("Terminal")
+    # ========================================================
+    # DEPENDENCIES
+    # ========================================================
 
     def dependencies_view(self):
-        return self.card(
-            ft.Column(
-                controls=[
+
+        requirements = [
+            "flet==0.86.5",
+        ]
+
+        return ft.Column(
+            expand=True,
+            spacing=15,
+            controls=[
+                self.heading(
+                    "Dependencies",
+                    "Manage Python packages",
+                ),
+                self.panel([
                     ft.Text(
-                        "DEPENDENCIES",
-                        size=12,
-                        color=GREEN,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        "Project package list",
-                        size=18,
+                        "Project requirements",
                         color=TEXT,
                         weight=ft.FontWeight.BOLD,
                     ),
-                    ft.Text(
-                        "Add package names to requirements.txt. "
-                        "Install them in your own Python environment.",
-                        size=11,
-                        color=MUTED,
-                    ),
+                    *[
+                        ft.Text(
+                            item,
+                            color=MUTED,
+                            size=12,
+                        )
+                        for item in requirements
+                    ],
                     self.action_button(
-                        "Create requirements.txt",
+                        "Generate requirements.txt",
                         lambda e: self.create_requirements(),
+                        ft.Icons.FILE_DOWNLOAD,
                         True,
                     ),
-                    ft.Text(
-                        "Recommended base dependency: flet==0.86.5",
-                        size=12,
-                        color=TEXT,
-                    ),
-                ],
-                spacing=12,
-            ),
-            padding=18,
+                ]),
+            ],
         )
 
     def create_requirements(self):
-        if not self.current_project:
+
+        if not self.current_project_path:
+            self.notify("Open a project first", RED)
             return
 
-        (
-            self.current_project / "requirements.txt"
-        ).write_text(
+        path = self.current_project_path / "requirements.txt"
+
+        path.write_text(
             "flet==0.86.5\n",
             encoding="utf-8",
         )
 
-        self.log("Created requirements.txt")
-        self.status_text.value = "requirements.txt created"
-        self.page.update()
+        self.notify("requirements.txt created")
+
+    # ========================================================
+    # ASSETS
+    # ========================================================
 
     def assets_view(self):
-        if not self.current_project:
-            return self.empty_project_prompt()
 
-        assets = self.current_project / "assets"
-        assets.mkdir(exist_ok=True)
-
-        files = [
-            p for p in assets.rglob("*")
-            if p.is_file()
-        ]
-
-        return self.card(
-            ft.Column(
+        if not self.current_project_path:
+            return ft.Column(
                 controls=[
-                    ft.Text(
-                        "ASSET LIBRARY",
-                        size=12,
-                        color=GREEN,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        str(assets),
-                        size=10,
-                        color=MUTED,
-                    ),
-                    ft.Text(
-                        f"{len(files)} asset file(s)",
-                        color=TEXT,
-                    ),
-                    *[
-                        ft.Text(
-                            str(p.relative_to(self.current_project)),
-                            color=MUTED,
-                            size=11,
-                        )
-                        for p in files
-                    ],
-                    ft.Text(
-                        "Place images, icons, fonts and other resources in the assets folder.",
-                        color=MUTED,
-                        size=11,
-                    ),
-                ],
-                spacing=9,
-            ),
-            padding=18,
-        )
-
-    def build_view_page(self):
-        if not self.current_project:
-            return self.empty_project_prompt()
-
-        return self.card(
-            ft.Column(
-                controls=[
-                    ft.Text(
-                        "WINDOWS BUILD MANAGER",
-                        size=12,
-                        color=GREEN,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        "Package your project as a Windows executable.",
-                        size=19,
-                        color=TEXT,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        "Build configuration",
-                        color=MUTED,
-                        size=11,
-                    ),
-                    ft.Text(
-                        f"Project: {self.current_project.name}",
-                        color=TEXT,
-                        size=12,
-                    ),
-                    ft.Text(
-                        f"Version: {APP_VERSION}  ·  Build: {BUILD_NUMBER}",
-                        color=TEXT,
-                        size=12,
-                    ),
-                    ft.Text(
-                        "Build command: flet pack main.py",
-                        color=GREEN,
-                        size=12,
-                    ),
-                    self.action_button(
-                        "Generate main.py from Visual Editor",
-                        lambda e: self.generate_code(),
-                    ),
-                    self.action_button(
-                        "Build Windows EXE",
-                        lambda e: self.build_exe(),
-                        True,
-                    ),
-                    ft.Text(
-                        "The build requires Flet Pack / PyInstaller "
-                        "to be installed in this Python environment.",
-                        color=MUTED,
-                        size=11,
-                    ),
-                ],
-                spacing=12,
-            ),
-            padding=20,
-        )
-
-    def build_exe(self):
-        if not self.current_project:
-            return
-
-        main_file = self.current_project / "main.py"
-
-        if not main_file.exists():
-            main_file.write_text(
-                make_generated_code(self.design),
-                encoding="utf-8",
-            )
-
-        self.log("Starting Windows EXE build...")
-        self.navigate("Terminal")
-
-        command = [
-            "flet",
-            "pack",
-            "main.py",
-            "--name",
-            slugify(self.current_project.name),
-            "--yes",
-            "--product-name",
-            self.current_project.name,
-            "--product-version",
-            APP_VERSION,
-            "--company-name",
-            "Appitcrat",
-        ]
-
-        assets = self.current_project / "assets"
-
-        if assets.exists():
-            command.extend(
-                [
-                    "--add-data",
-                    "assets;assets",
+                    self.heading(
+                        "Assets",
+                        "Open a project to manage its assets.",
+                    )
                 ]
             )
 
-            icon = assets / "logo.ico"
+        asset_dir = self.current_project_path / "assets"
+        asset_dir.mkdir(exist_ok=True)
 
-            if icon.exists():
-                command.extend(
-                    [
-                        "--icon",
-                        str(icon),
-                    ]
+        files = list(asset_dir.iterdir())
+
+        items = []
+
+        for file in files:
+
+            items.append(
+                ft.Container(
+                    padding=10,
+                    bgcolor=PANEL,
+                    border_radius=8,
+                    content=ft.Row(
+                        controls=[
+                            ft.Icon(
+                                ft.Icons.INSERT_DRIVE_FILE,
+                                color=GREEN,
+                            ),
+                            ft.Text(
+                                file.name,
+                                color=TEXT,
+                                expand=True,
+                            ),
+                            ft.Text(
+                                f"{file.stat().st_size} bytes",
+                                color=MUTED,
+                                size=10,
+                            ),
+                        ],
+                    ),
+                )
+            )
+
+        return ft.Column(
+            expand=True,
+            spacing=12,
+            controls=[
+                self.heading(
+                    "Assets",
+                    "Project resource files",
+                ),
+                *items,
+            ],
+        )
+
+    # ========================================================
+    # BUILD SYSTEM
+    # ========================================================
+
+    def build_view(self):
+
+        return ft.Column(
+            expand=True,
+            spacing=15,
+            controls=[
+                self.heading(
+                    "Build",
+                    "Package your application",
+                ),
+                self.panel([
+                    ft.Text(
+                        "Build Configuration",
+                        size=16,
+                        color=TEXT,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    ft.Text(
+                        "Target platform",
+                        color=MUTED,
+                        size=11,
+                    ),
+                    ft.Dropdown(
+                        value="Current OS",
+                        options=[
+                            ft.dropdown.Option("Current OS"),
+                            ft.dropdown.Option("Windows"),
+                            ft.dropdown.Option("Linux"),
+                            ft.dropdown.Option("macOS"),
+                        ],
+                        border_color=GREEN,
+                        bgcolor=BG,
+                    ),
+                    self.action_button(
+                        "Build Application",
+                        self.build_application,
+                        ft.Icons.ROCKET_LAUNCH,
+                        True,
+                    ),
+                    ft.Text(
+                        "Building for another operating system may require that operating system's build environment.",
+                        size=10,
+                        color=MUTED,
+                    ),
+                ]),
+            ],
+        )
+
+    def build_application(self, e=None):
+
+        if not self.current_project_path:
+            self.notify("Open a project first", RED)
+            return
+
+        main_file = self.current_project_path / "main.py"
+
+        if not main_file.exists():
+
+            main_file.write_text(
+                self.generate_code(),
+                encoding="utf-8",
+            )
+
+        output_dir = self.current_project_path / "build"
+        output_dir.mkdir(exist_ok=True)
+
+        command = [
+            sys.executable,
+            "-m",
+            "flet",
+            "pack",
+            str(main_file),
+            "--name",
+            self.current_project,
+            "--distpath",
+            str(output_dir),
+        ]
+
+        self.notify("Build started")
+
+        def worker():
+
+            try:
+
+                result = subprocess.run(
+                    command,
+                    cwd=str(self.current_project_path),
+                    capture_output=True,
+                    text=True,
+                    timeout=900,
                 )
 
-        self.run_command(command)
+                message = (
+                    result.stdout + "\n" + result.stderr
+                ).strip()
+
+                if result.returncode == 0:
+                    message += "\nBUILD SUCCESS"
+                else:
+                    message += "\nBUILD FAILED"
+
+            except Exception as error:
+                message = str(error)
+
+            self.console_lines.append(message)
+
+            def done():
+                self.notify(
+                    "Build completed" if "BUILD SUCCESS" in message else "Build failed",
+                    GREEN if "BUILD SUCCESS" in message else RED,
+                )
+
+            self.page.run_thread(done)
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+        ).start()
+
+    # ========================================================
+    # SETTINGS
+    # ========================================================
 
     def settings_view(self):
-        return self.card(
-            ft.Column(
-                controls=[
+
+        autosave = ft.Switch(
+            label="Autosave",
+            value=self.settings.get("autosave", True),
+            active_color=GREEN,
+        )
+
+        grid = ft.Switch(
+            label="Show Canvas Grid",
+            value=self.settings.get("show_grid", True),
+            active_color=GREEN,
+        )
+
+        def save_settings(e):
+
+            self.settings["autosave"] = autosave.value
+            self.settings["show_grid"] = grid.value
+
+            save_json(SETTINGS_FILE, self.settings)
+
+            self.notify("Settings saved")
+
+        return ft.Column(
+            expand=True,
+            spacing=15,
+            controls=[
+                self.heading(
+                    "Settings",
+                    "Configure Appitcrat",
+                ),
+                self.panel([
                     ft.Text(
-                        "SETTINGS",
-                        size=12,
+                        "General",
+                        color=GREEN,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    autosave,
+                    grid,
+                    self.action_button(
+                        "Save Settings",
+                        save_settings,
+                        ft.Icons.SAVE,
+                        True,
+                    ),
+                ]),
+                self.panel([
+                    ft.Text(
+                        "Application",
                         color=GREEN,
                         weight=ft.FontWeight.BOLD,
                     ),
                     ft.Text(
-                        "Appitcrat preferences",
-                        size=19,
-                        color=TEXT,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        "Appearance: Dark / Neon Green",
+                        f"{APP_NAME} v{APP_VERSION}",
                         color=TEXT,
                     ),
                     ft.Text(
-                        f"Application version: {APP_VERSION}",
-                        color=TEXT,
-                    ),
-                    ft.Text(
-                        f"Build number: {BUILD_NUMBER}",
-                        color=TEXT,
-                    ),
-                    ft.Text(
-                        f"Python: {sys.version.split()[0]}",
+                        f"Build {BUILD_NUMBER}",
                         color=MUTED,
-                        size=11,
                     ),
-                    ft.Text(
-                        f"Flet: {getattr(ft, '__version__', 'installed')}",
-                        color=MUTED,
-                        size=11,
-                    ),
-                    self.action_button(
-                        "Open Appitcrat Data Folder",
-                        lambda e: self.open_data_folder(),
-                    ),
-                ],
-                spacing=12,
-            ),
-            padding=18,
+                ]),
+            ],
         )
 
-    def open_data_folder(self):
-        try:
-            os.startfile(str(DATA_DIR))
-        except Exception as exc:
-            self.log(f"Could not open data folder: {exc}")
 
+# ============================================================
+# APPLICATION ENTRY
+# ============================================================
 
 def main(page: ft.Page):
+
     Appitcrat(page)
 
 

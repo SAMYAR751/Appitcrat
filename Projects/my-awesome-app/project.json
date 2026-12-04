@@ -1,7 +1,37 @@
 {
-  "name": "My Awesome App",
-  "version": "1.0.0",
-  "build": "0.25.0",
-  "created": "2026-12-03T19:38:34",
-  "framework": "Flet"
+    "name": "my-awesome-app",
+    "version": "1.1.0",
+    "updated": "2026-12-04T12:44:37.820094",
+    "components": [
+        {
+            "type": "Text",
+            "name": "Text",
+            "content": "Hello World",
+            "width": 220,
+            "height": 45,
+            "color": "#F0F5EF",
+            "bgcolor": "transparent",
+            "font_size": 18,
+            "bold": false,
+            "visible": true,
+            "padding": 8,
+            "radius": 10,
+            "id": "124117811433"
+        },
+        {
+            "type": "Image",
+            "name": "Image",
+            "content": "assets/image.png",
+            "width": 220,
+            "height": 140,
+            "color": "#F0F5EF",
+            "bgcolor": "#141D17",
+            "font_size": 14,
+            "bold": false,
+            "visible": true,
+            "padding": 5,
+            "radius": 10,
+            "id": "124420692956"
+        }
+    ]
 }

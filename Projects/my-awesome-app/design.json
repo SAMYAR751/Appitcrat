@@ -1,58 +1,29 @@
 {
   "name": "My Awesome App",
-  "width": 420,
-  "height": 760,
+  "width": 1280,
+  "height": 800,
   "background": "#FFFFFF",
   "components": [
     {
       "id": "component_1",
-      "type": "Text",
-      "text": "My App",
-      "size": 25,
-      "color": "#31d73d",
+      "type": "Switch",
+      "width": 320,
+      "height": 58,
+      "radius": 8,
+      "description": "Switch component",
+      "visible": true,
+      "locked": false,
+      "text": "Enable notifications",
+      "size": 14,
+      "color": "#202020",
       "background": "transparent",
-      "width": 320,
-      "height": 58
-    },
-    {
-      "id": "component_2",
-      "type": "Button",
-      "text": "Click Me",
-      "size": 16,
-      "color": "#101510",
-      "background": "#B7FF35",
-      "width": 320,
-      "height": 58
-    },
-    {
-      "id": "component_3",
-      "type": "TextField",
-      "text": "Enter text...",
-      "size": 14,
-      "color": "#202020",
-      "background": "#F1F3F1",
-      "width": 320,
-      "height": 58
-    },
-    {
-      "id": "component_4",
-      "type": "Container",
-      "text": "Container",
-      "size": 16,
-      "color": "#202020",
-      "background": "#E8EEE9",
-      "width": 320,
-      "height": 58
-    },
-    {
-      "id": "component_5",
-      "type": "Image",
-      "text": "Image placeholder",
-      "size": 14,
-      "color": "#202020",
-      "background": "#DDE5DE",
-      "width": 320,
-      "height": 58
+      "checked": false,
+      "x": 200.0,
+      "y": 18.0
     }
-  ]
+  ],
+  "spacing": 12,
+  "padding": 18,
+  "grid": false,
+  "zoom": 1.0
 }
